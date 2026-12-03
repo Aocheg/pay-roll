@@ -1,0 +1,245 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Payrool — Student Allowance Management API",
+    "version": "1.0.0",
+    "description": "RESTful API in Go for student registration, daily attendance logging, 70% attendance-threshold eligibility calculation, and role-governed payroll approval and disbursement."
+  },
+  "servers": [
+    { "url": "http://localhost:8080", "description": "Local / Docker development server" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Application health check",
+        "tags": ["Health"],
+        "responses": { "200": { "description": "Service is running" } }
+      }
+    },
+    "/ready": {
+      "get": {
+        "summary": "Database readiness check",
+        "tags": ["Health"],
+        "responses": { "200": { "description": "SQLite database is reachable" }, "503": { "description": "Database not ready" } }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "summary": "Register a new system user",
+        "tags": ["Auth"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["username", "password", "full_name", "role"],
+                "properties": {
+                  "username": { "type": "string", "example": "admin" },
+                  "password": { "type": "string", "example": "admin123" },
+                  "full_name": { "type": "string", "example": "System Administrator" },
+                  "email": { "type": "string", "example": "admin@example.com" },
+                  "role": { "type": "string", "enum": ["admin", "manager", "attendance_officer", "staff"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "User created" }, "400": { "description": "Validation error" } }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Authenticate user and obtain JWT token",
+        "tags": ["Auth"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["username", "password"],
+                "properties": {
+                  "username": { "type": "string", "example": "admin" },
+                  "password": { "type": "string", "example": "admin123" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "JWT token returned" }, "401": { "description": "Invalid credentials" } }
+      }
+    },
+    "/api/students": {
+      "get": {
+        "summary": "List all students",
+        "tags": ["Students"],
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "List of students" } }
+      },
+      "post": {
+        "summary": "Create a student record",
+        "tags": ["Students"],
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["student_no", "full_name", "daily_rate"],
+                "properties": {
+                  "student_no": { "type": "string", "example": "STU001" },
+                  "full_name": { "type": "string", "example": "Ada Lovelace" },
+                  "email": { "type": "string", "example": "ada@example.com" },
+                  "phone": { "type": "string", "example": "08012345678" },
+                  "program": { "type": "string", "example": "Software Engineering" },
+                  "daily_rate": { "type": "number", "example": 7500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Student created" } }
+      }
+    },
+    "/api/students/{id}": {
+      "get": {
+        "summary": "Get student by ID",
+        "tags": ["Students"],
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Student record" }, "404": { "description": "Not found" } }
+      },
+      "put": {
+        "summary": "Update student record",
+        "tags": ["Students"],
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Student updated" } }
+      }
+    },
+    "/api/attendance": {
+      "get": {
+        "summary": "List all attendance records",
+        "tags": ["Attendance"],
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "Attendance list" } }
+      },
+      "post": {
+        "summary": "Record daily student attendance",
+        "tags": ["Attendance"],
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["student_id", "attendance_date", "status"],
+                "properties": {
+                  "student_id": { "type": "integer", "example": 1 },
+                  "attendance_date": { "type": "string", "example": "2026-10-01" },
+                  "status": { "type": "string", "enum": ["present", "absent", "late", "excused"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Attendance recorded" } }
+      }
+    },
+    "/api/attendance/student/{student_id}": {
+      "get": {
+        "summary": "List attendance records for a student",
+        "tags": ["Attendance"],
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "student_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Student attendance history" } }
+      }
+    },
+    "/api/payroll/calculate": {
+      "post": {
+        "summary": "Calculate student payroll for a billing period (>=70% attendance required)",
+        "tags": ["Payroll"],
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["student_id", "period_start", "period_end"],
+                "properties": {
+                  "student_id": { "type": "integer", "example": 1 },
+                  "period_start": { "type": "string", "example": "2026-10-01" },
+                  "period_end": { "type": "string", "example": "2026-10-31" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Payroll calculated" } }
+      }
+    },
+    "/api/payroll/recalculate": {
+      "post": {
+        "summary": "Recalculate a pending payroll entry after attendance corrections",
+        "tags": ["Payroll"],
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["student_id", "period_start", "period_end"],
+                "properties": {
+                  "student_id": { "type": "integer", "example": 1 },
+                  "period_start": { "type": "string", "example": "2026-10-01" },
+                  "period_end": { "type": "string", "example": "2026-10-31" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Pending payroll recalculated" } }
+      }
+    },
+    "/api/payroll": {
+      "get": {
+        "summary": "List all payroll records",
+        "tags": ["Payroll"],
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "Payroll list" } }
+      }
+    },
+    "/api/payroll/{id}/approve": {
+      "post": {
+        "summary": "Approve a pending payroll record",
+        "tags": ["Payroll"],
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Payroll approved" } }
+      }
+    },
+    "/api/payroll/{id}/pay": {
+      "post": {
+        "summary": "Mark an approved payroll record as paid",
+        "tags": ["Payroll"],
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Payroll marked paid" } }
+      }
+    }
+  }
+}

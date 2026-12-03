@@ -3,12 +3,19 @@ package database
 import (
 	"database/sql"
 	"fmt"
+	"os"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
 
 func Open() (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "payrool.db")
+	dbPath := strings.TrimSpace(os.Getenv("PAYROOL_DB_PATH"))
+	if dbPath == "" {
+		dbPath = "payrool.db"
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, err
 	}

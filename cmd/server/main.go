@@ -2,8 +2,10 @@ package main
 
 import (
 	"database/sql"
+	_ "embed"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"payrool/internal/attendance"
@@ -12,6 +14,25 @@ import (
 	"payrool/internal/student"
 	"payrool/internal/user"
 )
+
+//go:embed openapi.json
+var openAPISpec []byte
+
+const swaggerHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Payrool API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    SwaggerUIBundle({ url: '/openapi.json', dom_id: '#swagger-ui' });
+  </script>
+</body>
+</html>`
 
 func main() {
 	db, err := database.Open()
@@ -33,6 +54,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", health)
 	mux.HandleFunc("/ready", ready(db))
+	mux.HandleFunc("/openapi.json", serveOpenAPI)
+	mux.HandleFunc("/docs", serveSwaggerUI)
 
 	mux.HandleFunc("/api/auth/register", userHandler.RegisterUser)
 	mux.HandleFunc("/api/auth/login", userHandler.Login)
@@ -86,6 +109,7 @@ func main() {
 	}))
 
 	mux.HandleFunc("/api/payroll/calculate", user.RequireRole(user.RoleAdmin, user.RoleManager)(payrollHandler.CalculatePayroll))
+	mux.HandleFunc("/api/payroll/recalculate", user.RequireRole(user.RoleAdmin, user.RoleManager)(payrollHandler.RecalculatePayroll))
 	mux.HandleFunc("/api/payroll/student/", user.RequireRole(user.RoleAdmin, user.RoleManager, user.RoleStaff)(payrollHandler.ListPayrollByStudent))
 	mux.HandleFunc("/api/payroll", user.RequireRole(user.RoleAdmin, user.RoleManager, user.RoleStaff)(payrollHandler.ListPayroll))
 	mux.HandleFunc("/api/payroll/", user.RequireRole(user.RoleAdmin, user.RoleManager)(func(w http.ResponseWriter, r *http.Request) {
@@ -104,8 +128,13 @@ func main() {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}))
 
-	fmt.Println("PAY ROOL server running on http://localhost:8080")
-	if err := http.ListenAndServe(":8080", mux); err != nil {
+	port := strings.TrimSpace(os.Getenv("PORT"))
+	if port == "" {
+		port = "8080"
+	}
+
+	fmt.Printf("PAY ROOL server running on http://localhost:%s\n", port)
+	if err := http.ListenAndServe(":"+port, mux); err != nil {
 		fmt.Println("Server error:", err)
 	}
 }
@@ -119,4 +148,14 @@ func ready(db *sql.DB) http.HandlerFunc {
 		}
 		fmt.Fprintln(w, "PAY ROOL is ready")
 	}
+}
+
+func serveOpenAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(openAPISpec)
+}
+
+func serveSwaggerUI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprint(w, swaggerHTML)
 }

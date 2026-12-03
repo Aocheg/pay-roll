@@ -22,20 +22,60 @@ func NewService(repo *Repository, attendanceRepo *attendance.Repository, student
 }
 
 func (s *Service) CalculatePayroll(studentID int, periodStart, periodEnd string) (Payroll, error) {
-	if studentID <= 0 {
-		return Payroll{}, errors.New("invalid student ID")
-	}
-	if err := validateDateRange(periodStart, periodEnd); err != nil {
+	if err := validateCalculationInputs(studentID, periodStart, periodEnd); err != nil {
 		return Payroll{}, err
-	}
-
-	student, err := s.studentRepo.GetByID(studentID)
-	if err != nil {
-		return Payroll{}, fmt.Errorf("student not found: %w", err)
 	}
 
 	if _, err := s.repo.GetByStudentAndPeriod(studentID, periodStart, periodEnd); err == nil {
 		return Payroll{}, errors.New("payroll already exists for this student and period")
+	}
+
+	payroll, err := s.buildPayroll(studentID, periodStart, periodEnd)
+	if err != nil {
+		return Payroll{}, err
+	}
+
+	id, err := s.repo.Create(payroll)
+	if err != nil {
+		return Payroll{}, err
+	}
+	payroll.ID = int(id)
+	return payroll, nil
+}
+
+// RecalculatePayroll refreshes a pending payroll entry after attendance updates.
+func (s *Service) RecalculatePayroll(studentID int, periodStart, periodEnd string) (Payroll, error) {
+	if err := validateCalculationInputs(studentID, periodStart, periodEnd); err != nil {
+		return Payroll{}, err
+	}
+
+	existing, err := s.repo.GetByStudentAndPeriod(studentID, periodStart, periodEnd)
+	if err == nil {
+		if existing.PaymentStatus != "pending" {
+			return Payroll{}, fmt.Errorf("cannot recalculate payroll with status %q", existing.PaymentStatus)
+		}
+		if err := s.repo.Delete(existing.ID); err != nil {
+			return Payroll{}, fmt.Errorf("failed to replace existing payroll: %w", err)
+		}
+	}
+
+	payroll, err := s.buildPayroll(studentID, periodStart, periodEnd)
+	if err != nil {
+		return Payroll{}, err
+	}
+
+	id, err := s.repo.Create(payroll)
+	if err != nil {
+		return Payroll{}, err
+	}
+	payroll.ID = int(id)
+	return payroll, nil
+}
+
+func (s *Service) buildPayroll(studentID int, periodStart, periodEnd string) (Payroll, error) {
+	st, err := s.studentRepo.GetByID(studentID)
+	if err != nil {
+		return Payroll{}, fmt.Errorf("student not found: %w", err)
 	}
 
 	attendanceList, err := s.attendanceRepo.ListByStudent(studentID)
@@ -63,11 +103,11 @@ func (s *Service) CalculatePayroll(studentID int, periodStart, periodEnd string)
 	grossAmount := 0.0
 	if eligible {
 		payableDays = presentDays
-		grossAmount = float64(payableDays) * student.DailyRate
+		grossAmount = float64(payableDays) * st.DailyRate
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
-	payroll := Payroll{
+	return Payroll{
 		StudentID:            studentID,
 		PeriodStart:          periodStart,
 		PeriodEnd:            periodEnd,
@@ -75,21 +115,21 @@ func (s *Service) CalculatePayroll(studentID int, periodStart, periodEnd string)
 		PresentDays:          presentDays,
 		AttendancePercentage: attendancePercentage,
 		Eligible:             eligible,
-		DailyRate:            student.DailyRate,
+		DailyRate:            st.DailyRate,
 		PayableDays:          payableDays,
 		GrossAmount:          grossAmount,
 		PaymentStatus:        "pending",
 		ProcessedAt:          "",
 		CreatedAt:            now,
 		UpdatedAt:            now,
-	}
+	}, nil
+}
 
-	id, err := s.repo.Create(payroll)
-	if err != nil {
-		return Payroll{}, err
+func validateCalculationInputs(studentID int, periodStart, periodEnd string) error {
+	if studentID <= 0 {
+		return errors.New("invalid student ID")
 	}
-	payroll.ID = int(id)
-	return payroll, nil
+	return validateDateRange(periodStart, periodEnd)
 }
 
 func (s *Service) GetPayroll(id int) (Payroll, error) {
@@ -119,15 +159,26 @@ func (s *Service) UpdateStatus(id int, status string) error {
 		return errors.New("payment status is required")
 	}
 
-	allowed := map[string]bool{
-		"pending":  true,
-		"approved": true,
-		"paid":     true,
-		"rejected": true,
+	validTransitions := map[string]map[string]bool{
+		"pending": {
+			"approved": true,
+			"rejected": true,
+		},
+		"approved": {
+			"paid":     true,
+			"rejected": true,
+		},
 	}
-	if !allowed[status] {
-		return errors.New("status must be one of: pending, approved, paid, rejected")
+
+	existing, err := s.repo.GetByID(id)
+	if err != nil {
+		return fmt.Errorf("payroll not found: %w", err)
 	}
+
+	if !validTransitions[existing.PaymentStatus][status] {
+		return fmt.Errorf("invalid status transition from %q to %q", existing.PaymentStatus, status)
+	}
+
 	return s.repo.UpdateStatus(id, status)
 }
 

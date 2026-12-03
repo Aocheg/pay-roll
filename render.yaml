@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: payrool
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: PAYROOL_JWT_SECRET
+        generateValue: true
+      - key: PAYROOL_DB_PATH
+        value: /tmp/payrool.db

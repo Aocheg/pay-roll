@@ -26,6 +26,19 @@ func NewHandler(service *Service) *Handler {
 }
 
 func (h *Handler) CalculatePayroll(w http.ResponseWriter, r *http.Request) {
+	h.handlePayrollCalculation(w, r, h.service.CalculatePayroll, http.StatusCreated)
+}
+
+func (h *Handler) RecalculatePayroll(w http.ResponseWriter, r *http.Request) {
+	h.handlePayrollCalculation(w, r, h.service.RecalculatePayroll, http.StatusOK)
+}
+
+func (h *Handler) handlePayrollCalculation(
+	w http.ResponseWriter,
+	r *http.Request,
+	fn func(int, string, string) (Payroll, error),
+	successStatus int,
+) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -37,14 +50,14 @@ func (h *Handler) CalculatePayroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payroll, err := h.service.CalculatePayroll(request.StudentID, request.PeriodStart, request.PeriodEnd)
+	payroll, err := fn(request.StudentID, request.PeriodStart, request.PeriodEnd)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(successStatus)
 	json.NewEncoder(w).Encode(calculatePayrollResponse{ID: int64(payroll.ID)})
 }
 
