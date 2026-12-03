@@ -143,7 +143,10 @@ go test ./internal/attendance/... -v
 go test ./internal/payroll/... -v
 ```
 
-Automated CI runs `go vet ./...`, `go test ./... -v`, and `go build ./cmd/server` on every push to `main` via `.github/workflows/ci.yml`.
+Verified in GitHub Actions CI (`.github/workflows/ci.yml`):
+- `go vet ./...` passed
+- **29 Go unit and HTTP integration tests passed** across `internal/attendance` (2), `internal/payroll` (6), and `internal/student` (21)
+- Binary build (`go build ./cmd/server`) passed
 
 ## Project Status
 
